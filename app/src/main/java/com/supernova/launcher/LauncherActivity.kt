@@ -751,6 +751,41 @@ class LauncherActivity :
             android.content.IntentFilter(Intent.ACTION_SCREEN_OFF),
             androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED
         )
+        com.supernova.launcher.tasker.TaskerSlotStore.onSlotChanged = { slotKey ->
+            runOnUiThread {
+                val matchingItems = viewModel.state.value.model.items.filter {
+                    com.supernova.launcher.tasker.TaskerSlotStore.slotKeyFor(it) == slotKey
+                }
+                val matchingIds = matchingItems.map { it.id }.toSet()
+
+                // 1. Clear cached bitmaps for matching items
+                matchingIds.forEach { lastItemIcons.remove(it) }
+
+                // 2. Immediately update any visible views on the current workspace page in place
+                binding.workspacePager.currentWorkspaceCanvas()?.let { canvas ->
+                    for (i in 0 until canvas.childCount) {
+                        val child = canvas.getChildAt(i)
+                        val itemId = child.getTag(R.id.tag_item_id) as? String ?: continue
+                        if (itemId in matchingIds) {
+                            val item = matchingItems.first { it.id == itemId }
+                            runCatching { ItemIconBinding.bind(child) }.getOrNull()?.let { itemBinding ->
+                                val override = viewModel.overrideFor(item)
+                                val slotOverride = com.supernova.launcher.tasker.TaskerSlotStore.getForItem(this, item)
+                                itemBinding.label.text = slotOverride?.label ?: override?.customLabel ?: item.shownLabel
+                                itemBinding.icon.setImageDrawable(itemIcon(item) { redrawItemIcon(itemBinding, item) })
+                                itemBinding.root.invalidate()
+                            }
+                        }
+                    }
+                }
+
+                // 3. Mark pages dirty so offscreen/cached pages rebind cleanly too
+                workspaceAdapter.invalidatePagesWith { it.id in matchingIds }
+
+                // 4. Force dock rebuild if the icon is in the dock
+                renderDock(viewModel.state.value, force = true)
+            }
+        }
     }
 
     // Short-and-wide window. Read from the live configuration rather than
@@ -1009,6 +1044,7 @@ class LauncherActivity :
         // It takes itself off once the dock has settled; a destroy can come
         // first, and the window it is on may be handed to the next instance.
         if (::binding.isInitialized) binding.root.viewTreeObserver.removeOnPreDrawListener(dockChromeWatch)
+
         super.onDestroy()
     }
 
@@ -3174,7 +3210,24 @@ class LauncherActivity :
             .makeCustomAnimation(this, R.anim.launch_slide_left_enter, R.anim.launch_slide_left_exit)
     }.toBundle()
 
+    private fun launchTaskerTarget(target: String, anchor: View?) {
+        if (target.startsWith("intent:") || target.startsWith("#Intent;")) {
+            launchIntentUri(target, anchor)
+        } else {
+            val launchIntent = packageManager.getLaunchIntentForPackage(target)
+            if (launchIntent != null) {
+                launchIntentUri(launchIntent.toUri(Intent.URI_INTENT_SCHEME), anchor)
+            } else {
+                Toast.makeText(this, R.string.launch_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     private fun launchItem(item: LauncherItem, anchor: View? = null) {
+        com.supernova.launcher.tasker.TaskerSlotStore.getForItem(this, item)?.tap?.let { taskerTap ->
+            launchTaskerTarget(taskerTap, anchor)
+            return
+        }
         when (item.itemType) {
             ItemType.FOLDER -> showFolderPopup(anchor ?: binding.root, item)
             ItemType.WIDGET -> Unit
@@ -5006,6 +5059,17 @@ class LauncherActivity :
     // nothing yet), rendered on the icon thread, and `onLate` runs on the
     // main thread once it is in. A bind used to render it right there.
     private fun itemIcon(item: LauncherItem, onLate: () -> Unit): android.graphics.drawable.Drawable? {
+        com.supernova.launcher.tasker.TaskerSlotStore.slotKeyFor(item)?.let { slotKey ->
+            com.supernova.launcher.tasker.TaskerSlotStore.resolveIcon(this, slotKey)?.let { raw ->
+                val shaped = if (raw is android.graphics.drawable.BitmapDrawable) {
+                    viewModel.appCatalog().renderPickedPicture(raw.bitmap) ?: raw
+                } else {
+                    viewModel.appCatalog().renderThemedDrawable(raw) ?: raw
+                }
+                lastItemIcons[item.id] = shaped
+                return badgedItemIcon(item, shaped)
+            }
+        }
         val app = item.toLaunchableApp()
         val shown = lastItemIcons[item.id]
         val fresh = when (item.itemType) {
@@ -5124,8 +5188,10 @@ class LauncherActivity :
             val box = desktopIconBoxPx(prefs) * iconSpan(item)
             iconBinding.icon.updateLayoutParams { width = box; height = box }
         }
-        val displayLabel = override?.customLabel ?: item.label
-        iconBinding.label.text = override?.customLabel ?: item.shownLabel
+        val slotOverride = com.supernova.launcher.tasker.TaskerSlotStore.getForItem(this, item)
+        val displayLabel = slotOverride?.label ?: override?.customLabel ?: item.label
+        iconBinding.label.text = slotOverride?.label ?: override?.customLabel ?: item.shownLabel
+
         LabelStyler.apply(
             iconBinding.label, prefs, onWallpaper = true,
             context = if (inDock) com.supernova.launcher.ui.LabelContext.DOCK
@@ -5145,8 +5211,9 @@ class LauncherActivity :
         // A bound icon swipe is invisible otherwise; the mark rides as the
         // icon's foreground so it costs no layout and can't move the label.
         // A swipe-to-open folder has a swipe too.
+        val hasTaskerSwipe = slotOverride?.swipeUp != null || slotOverride?.swipeDown != null
         iconBinding.icon.foreground =
-            if (prefs.iconSwipeIndicator && (item.swipeAction != null || item.swipeActionDown != null || item.swipeToOpen)) {
+            if (prefs.iconSwipeIndicator && (item.swipeAction != null || item.swipeActionDown != null || item.swipeToOpen || hasTaskerSwipe)) {
                 com.supernova.launcher.ui.SwipeIndicatorDrawable(
                     resources.displayMetrics.density,
                     LabelStyler.parseColor(prefs.labelColor, getColor(R.color.onWallpaper))
@@ -5159,6 +5226,7 @@ class LauncherActivity :
         iconBinding.root.setOnClickListener {
             if (swipeToOpen) launchFolderFirstItem(item, it) else launchItem(item, it)
         }
+
         iconBinding.root.setOnLongClickListener { v ->
             if (liftPageFromItem(v, item)) return@setOnLongClickListener true
             drag.arm(v, DragPayload.ExistingItem(item.id)) { showWorkspaceItemMenu(v, item) }
@@ -5275,8 +5343,9 @@ class LauncherActivity :
         // A swipe-to-open folder's swipe up is its own: it opens the folder,
         // whatever swipe-up action it still holds.
         val opensOnSwipe = item.itemType == ItemType.FOLDER && item.swipeToOpen
-        val claimsUp = opensOnSwipe || item.swipeAction != null
-        val claimsDown = item.swipeActionDown != null
+        val slotSwipe = com.supernova.launcher.tasker.TaskerSlotStore.getForItem(view.context, item)
+        val claimsUp = opensOnSwipe || item.swipeAction != null || slotSwipe?.swipeUp != null
+        val claimsDown = item.swipeActionDown != null || slotSwipe?.swipeDown != null
         if (!claimsUp && !claimsDown) return
         var startY = 0f
         var startX = 0f
@@ -5373,8 +5442,11 @@ class LauncherActivity :
             ?.takeIf { it.action == GestureAction.LAUNCH_FOLDER_ITEM && item.itemType == ItemType.FOLDER }
         nudgeIcon(v, up, atRest = up && opensOnSwipe) {
             inFolder?.invoke()
+            val slotSwipe = com.supernova.launcher.tasker.TaskerSlotStore.getForItem(this, item)
             when {
                 up && opensOnSwipe -> showFolderPopup(v, item)
+                up && slotSwipe?.swipeUp != null -> launchTaskerTarget(slotSwipe.swipeUp, null)
+                !up && slotSwipe?.swipeDown != null -> launchTaskerTarget(slotSwipe.swipeDown, null)
                 folderItem != null ->
                     launchFolderItem(item, folderItem.payload?.toIntOrNull() ?: 0, v.takeIf { inFolder == null })
                 up -> launchSwipeAction(item, item.swipeAction, item.swipeLabel)
