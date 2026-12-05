@@ -37,6 +37,9 @@
          settings rows, in-card grant buttons) - never at startup.
          READ_CALENDAR backs the upcoming-events card. -->
     <uses-permission android:name="android.permission.READ_CALENDAR" />
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"
+        tools:ignore="PhotoAndVideoPolicy" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
 
     <queries>
         <intent>
@@ -284,6 +287,13 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <receiver
+            android:name=".tasker.TaskerSlotReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.supernova.launcher.UPDATE_SLOT" />
+            </intent-filter>
+        </receiver>
     </application>
 
 </manifest>
