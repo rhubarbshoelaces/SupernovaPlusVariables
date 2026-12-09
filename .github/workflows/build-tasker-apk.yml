@@ -19,7 +19,7 @@ jobs:
       - name: Extract Upstream Version
         id: version
         run: |
-          VER=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*versionName[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/')
+          VER=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*versionName[[:space:]]*=[[:space:]]*"v?([^"]+)".*/\1/')
           if [ -z "$VER" ]; then VER="0.0.0"; fi
           echo "name=$VER" >> "$GITHUB_OUTPUT"
 
