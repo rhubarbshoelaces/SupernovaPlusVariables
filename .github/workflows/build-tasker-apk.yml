@@ -40,13 +40,18 @@ jobs:
       - name: Build Debug APK
         run: ./gradlew assembleDebug
 
+      - name: Rename APK
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk \
+             "Supernova-v${{ steps.version.outputs.name }}-tasker.${{ github.run_number }}.apk"
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.version.outputs.name }}-tasker.${{ github.run_number }}
-          name: Supernova ${{ steps.version.outputs.name }} + Tasker Slots (Build #${{ github.run_number }})
+          name: Supernova v${{ steps.version.outputs.name }}-tasker.${{ github.run_number }}
           body: |
-            Rebased onto upstream **Supernova ${{ steps.version.outputs.name }}** (`${{ github.sha }}`).
+            Rebased onto upstream **Supernova v${{ steps.version.outputs.name }}** (`${{ github.sha }}`).
             Includes custom `com.supernova.launcher.UPDATE_SLOT` Broadcast Receiver for Tasker/automation slot updates.
-          prerelease: true
-          files: app/build/outputs/apk/debug/app-debug.apk
+          prerelease: false
+          files: Supernova-v${{ steps.version.outputs.name }}-tasker.${{ github.run_number }}.apk
