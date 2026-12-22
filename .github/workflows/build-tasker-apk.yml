@@ -38,11 +38,13 @@ jobs:
           echo "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | base64 -d > ~/.android/debug.keystore
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug
+        run: ./gradlew assembleOfflineDebug
 
       - name: Rename APK
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk \
+          APK=$(find app/build/outputs/apk/offline/debug -name "*.apk" | head -n 1)
+          echo "Found APK: $APK"
+          cp "$APK" \
              "Supernova-v${{ steps.version.outputs.name }}-tasker.${{ github.run_number }}.apk"
 
       - name: Publish GitHub Release
