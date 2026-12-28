@@ -5824,17 +5824,6 @@ class LauncherActivity :
     // nothing yet), rendered on the icon thread, and `onLate` runs on the
     // main thread once it is in. A bind used to render it right there.
     private fun itemIcon(item: LauncherItem, onLate: () -> Unit): android.graphics.drawable.Drawable? {
-        com.supernova.launcher.tasker.TaskerSlotStore.slotKeyFor(item)?.let { slotKey ->
-            com.supernova.launcher.tasker.TaskerSlotStore.resolveIcon(this, slotKey)?.let { raw ->
-                val shaped = if (raw is android.graphics.drawable.BitmapDrawable) {
-                    viewModel.appCatalog().renderPickedPicture(raw.bitmap) ?: raw
-                } else {
-                    viewModel.appCatalog().renderThemedDrawable(raw) ?: raw
-                }
-                lastItemIcons[item.id] = shaped
-                return badgedItemIcon(item, shaped)
-            }
-        }
         val app = item.toLaunchableApp()
         val shown = lastItemIcons[item.id]
         val fresh = when (item.itemType) {
