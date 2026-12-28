@@ -5827,10 +5827,11 @@ class LauncherActivity :
         com.supernova.launcher.tasker.TaskerSlotStore.slotKeyFor(item)?.let { slotKey ->
             com.supernova.launcher.tasker.TaskerSlotStore.resolveIcon(this, slotKey)?.let { raw ->
                 val shaped = if (raw is android.graphics.drawable.BitmapDrawable) {
-                    viewModel.appCatalog().renderPickedPicture(raw.bitmap) ?: raw
+                    raw
                 } else {
                     viewModel.appCatalog().renderThemedDrawable(raw) ?: raw
                 }
+
                 lastItemIcons[item.id] = shaped
                 return badgedItemIcon(item, shaped)
             }
