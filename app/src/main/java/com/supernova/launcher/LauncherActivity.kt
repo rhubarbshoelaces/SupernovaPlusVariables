@@ -5828,7 +5828,7 @@ class LauncherActivity :
         if (binding.root.getTag(R.id.tag_item_id) != item.id) return
         binding.icon.setImageDrawable(itemIcon(item) {})
         // A badge moved: its count is said with the name.
-        iconBinding.icon.setImageDrawable(itemIcon(item) { redrawItemIcon(iconBinding, item) })
+        binding.root.redescribeIcon(binding.icon.drawable)
     }
 
     override fun viewForItem(item: LauncherItem): View {
