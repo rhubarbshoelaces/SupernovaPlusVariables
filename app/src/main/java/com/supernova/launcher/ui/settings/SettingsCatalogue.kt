@@ -35,6 +35,7 @@ import com.supernova.launcher.ui.FolderScroll
 import com.supernova.launcher.ui.DesktopSearchBarConfig
 import com.supernova.launcher.ui.DrawerBarPlacement
 import com.supernova.launcher.ui.DrawerSearchBarConfig
+import com.supernova.launcher.ui.PopupShortcutMode
 import com.supernova.launcher.ui.SearchBarButtons
 import com.supernova.launcher.ui.SearchBarChip
 import com.supernova.launcher.ui.SearchBarConfig
@@ -49,7 +50,6 @@ import com.supernova.launcher.ui.LabelStyler
 import com.supernova.launcher.ui.LaunchAnimation
 import com.supernova.launcher.ui.NavBarButtons
 import com.supernova.launcher.ui.StatusBarIcons
-import com.supernova.launcher.ui.theme.AccentColor
 import com.supernova.launcher.ui.theme.PaletteSourceMode
 import com.supernova.launcher.ui.theme.SurfaceId
 import com.supernova.launcher.ui.theme.ThemeMode
@@ -261,29 +261,6 @@ object SettingsCatalogue {
         )
     }
 
-    // The accent: its dot on the row, and every option's dot in the menu.
-    private fun accentRow(context: Context, viewModel: LauncherViewModel, actions: Actions): SettingItem.Row {
-        val accents = AccentColor.entries
-        return SettingItem.Row(
-            R.string.accent_color,
-            subtitle = { context.getString(EnumLabels.of(it.accentColor)) },
-            onClick = {
-                actions.pickChoice(
-                    Choice(
-                        R.string.accent_color, accents.map { context.getString(EnumLabels.of(it)) },
-                        accents.indexOf(viewModel.state.value.prefs.accentColor),
-                        { viewModel.set(Pref.accentColor, accents[it]) },
-                        swatches = accents.map { context.getColor(it.colorRes) }
-                    )
-                )
-            },
-            look = SettingItem.RowLook(
-                R.drawable.ic_style_accent, swatch = { context.getColor(it.accentColor.colorRes) }
-            )
-        )
-    }
-
-    // A stored colour's curated entry; one not in the list reads as Default.
     private const val ANDROID_16 = 36
 
     // The reasons rows on other pages are greyed (SettingItem.blockedWhen).
@@ -364,6 +341,18 @@ object SettingsCatalogue {
         R.string.color_purple to "#FF8E24AA"
     )
 
+    // The same editor as the Style tab. Keep the old slider names searchable
+    // without listing a second result for each Background row.
+    internal class BackgroundRows(private val actions: Actions) {
+        val dock = row(SurfaceId.DOCK, R.string.dock_bg_opacity)
+            .hiddenWhen(dockBgHidden).waitsOn(R.string.dock_enabled, dockOff).nested()
+        val drawer = row(SurfaceId.DRAWER, R.string.drawer_bg_opacity)
+
+        private fun row(surface: SurfaceId, @StringRes oldName: Int) = SettingItem.StyleTarget(
+            R.string.style_slot_surface, surface, { actions.openStylePicker(surface) }
+        ).searchableBy(oldName)
+    }
+
     fun sections(
         context: Context,
         viewModel: LauncherViewModel,
@@ -372,6 +361,7 @@ object SettingsCatalogue {
         val rows = Rows(context, viewModel, actions)
         val motionRows = MotionChoiceSheet.Rows(context, viewModel, actions.pickChoice)
         val glassRows = GlassRows(context, actions)
+        val backgrounds = BackgroundRows(actions)
         // The drawer field's Top/Bottom/None, on its own page and on the
         // App drawer page.
         val drawerBarLabel = { placement: DrawerBarPlacement ->
@@ -675,15 +665,7 @@ object SettingsCatalogue {
                     get = { it.dockBgStyle != DockBgStyle.NONE },
                     set = { viewModel.set(Pref.dockBgStyle, if (it) DockBgStyle.ROUNDED else DockBgStyle.NONE) }
                 ).waitsOn(R.string.dock_enabled, dockOff),
-                SettingItem.Slider(
-                    R.string.dock_bg_opacity,
-                    min = 0, max = 100,
-                    step = 5,
-                    get = { SurfaceOpacity.effective(it, SurfaceId.DOCK) },
-                    set = { SurfaceOpacity.set(viewModel, SurfaceId.DOCK, it) },
-                    display = { context.getString(R.string.opacity_percent, it) },
-                    preview = { p, v -> SurfaceOpacity.preview(p, SurfaceId.DOCK, v) }
-                ).hiddenWhen(dockBgHidden).waitsOn(R.string.dock_enabled, dockOff).nested(),
+                backgrounds.dock,
                 // Only where the phone blurs behind a view: One UI's blur
                 // (SamsungBlur). An opaque dock hides it, so none is drawn.
                 SettingItem.Slider(
@@ -941,15 +923,7 @@ object SettingsCatalogue {
                     set = { viewModel.set(Pref.drawerPaddingV, it) },
                     display = { context.getString(R.string.padding_dp_value, it) }
                 ),
-                SettingItem.Slider(
-                    R.string.drawer_bg_opacity,
-                    min = 0, max = 100,
-                    step = 5,
-                    get = { SurfaceOpacity.effective(it, SurfaceId.DRAWER) },
-                    set = { SurfaceOpacity.set(viewModel, SurfaceId.DRAWER, it) },
-                    display = { context.getString(R.string.opacity_percent, it) },
-                    preview = { p, v -> SurfaceOpacity.preview(p, SurfaceId.DRAWER, v) }
-                ),
+                backgrounds.drawer,
                 // Only where the phone blurs behind a window; an opaque
                 // drawer would hide the blur, so it waits on the opacity.
                 SettingItem.Slider(
@@ -963,8 +937,8 @@ object SettingsCatalogue {
                         else context.getString(R.string.opacity_percent, it)
                     },
                     preview = { p, v -> p.copy(drawerBgBlur = v) },
-                    visibleIf = { com.supernova.launcher.ui.WindowBlur.isSupported(context) }
-                ).waitsOn(R.string.drawer_bg_opacity) { SurfaceOpacity.isOpaque(it, SurfaceId.DRAWER) },
+                    visibleIf = { com.supernova.launcher.ui.WindowBlur.canConfigure(context) }
+                ).waitsOn(backgrounds.drawer.title) { SurfaceOpacity.isOpaque(it, SurfaceId.DRAWER) },
                 SettingItem.Toggle(
                     R.string.drawer_labels,
                     get = { it.drawerLabels },
@@ -1094,11 +1068,8 @@ object SettingsCatalogue {
                     set = { viewModel.set(Pref.drawerTabsNoSwipe, it) },
                     visibleIf = { viewModel.drawerTabGroups().isNotEmpty() || viewModel.hasWorkApps() },
                     subtitle = R.string.drawer_isolate_tabs_summary
-                    // Sideways swipes turn the paged style's pages.
-                ).hiddenWhen { dependsOn(R.string.drawer_style, it.drawerStyle == DrawerStyle.PAGED_GRID) }
-                    .waitsOn(R.string.drawer_tab_bar, tabsOff),
-                // Swiping past the last tab lands on the first (#234). Tab
-                // swipes are off with Isolate tabs and in the paged style.
+                ).waitsOn(R.string.drawer_tab_bar, tabsOff),
+                // Swiping past the last tab lands on the first (#234).
                 SettingItem.Toggle(
                     R.string.drawer_tabs_loop,
                     get = { it.drawerTabsLoop },
@@ -1106,8 +1077,7 @@ object SettingsCatalogue {
                     visibleIf = { viewModel.drawerTabGroups().isNotEmpty() || viewModel.hasWorkApps() },
                     subtitle = R.string.drawer_tabs_loop_summary
                 ).hiddenWhen {
-                    dependsOn(R.string.drawer_style, it.drawerStyle == DrawerStyle.PAGED_GRID)
-                        ?: needsOff(R.string.drawer_isolate_tabs, it.drawerTabsNoSwipe)
+                    needsOff(R.string.drawer_isolate_tabs, it.drawerTabsNoSwipe)
                 }.waitsOn(R.string.drawer_tab_bar, tabsOff),
                 SettingItem.Toggle(
                     R.string.smart_folders,
@@ -1198,11 +1168,13 @@ object SettingsCatalogue {
                 SettingItem.Row(
                     R.string.search_chips,
                     subtitle = {
-                        val chips = com.supernova.launcher.search.SearchChip.decode(it.searchChips)
+                        val chips = com.supernova.launcher.search.SearchTarget.configured(it)
                         if (chips.isEmpty()) {
                             context.getString(R.string.option_none)
                         } else {
-                            chips.joinToString(", ") { chip -> context.getString(EnumLabels.of(chip)) }
+                            chips.joinToString(", ") { chip ->
+                                com.supernova.launcher.ui.SearchMarks.label(context, chip)
+                            }
                         }
                     },
                     onClick = actions.editSearchChips
@@ -1402,11 +1374,10 @@ object SettingsCatalogue {
                             if (it == 0) context.getString(R.string.mode_off)
                             else context.getString(R.string.opacity_percent, it)
                         },
-                        visibleIf = { com.supernova.launcher.ui.WindowBlur.isSupported(context) }
+                        visibleIf = { com.supernova.launcher.ui.WindowBlur.canConfigure(context) }
                     ).waitsOn(R.string.feed_enabled, feedOff)
                 )
-                // The shade over the wallpaper, its opacity in the same sheet,
-                // in fives as the drawer's Background opacity.
+                // The shade over the wallpaper and its opacity in the same sheet.
                 add(
                     SettingItem.Row(
                         R.string.feed_shade_color,
@@ -1605,7 +1576,7 @@ object SettingsCatalogue {
                         stored = GlassPrefs::folderStored,
                         write = {
                             val prefs = viewModel.state.value.prefs
-                            val blurs = com.supernova.launcher.ui.WindowBlur.isSupported(context)
+                            val blurs = com.supernova.launcher.ui.WindowBlur.canConfigure(context)
                             viewModel.setAll(GlassPrefs.folderEditWrites(prefs, it, blurs))
                         },
                         prefs = { viewModel.state.value.prefs },
@@ -1622,7 +1593,7 @@ object SettingsCatalogue {
                                 if (it == 0) context.getString(R.string.mode_off)
                                 else context.getString(R.string.opacity_percent, it)
                             },
-                            visibleIf = { com.supernova.launcher.ui.WindowBlur.isSupported(context) },
+                            visibleIf = { com.supernova.launcher.ui.WindowBlur.canConfigure(context) },
                             note = { context.getString(R.string.folder_glass_blur_note) }
                         )
                     )
@@ -1859,9 +1830,7 @@ object SettingsCatalogue {
                     subtitle = { context.getString(R.string.badge_test_summary) },
                     onClick = actions.postTestBadge
                 ).describedBy(R.string.badge_test_summary).waitsOn(R.string.badges, badgesOff),
-                // Popup menu (Part A): row configuration dialog + the
-                // notification-lines toggle. Lives here because the popup is
-                // an icon-level surface; its colors live in the Style tab.
+                // Popup menu colors live in the Style tab.
                 SettingItem.Header(R.string.group_popup),
                 SettingItem.Row(
                     R.string.popup_menu_rows,
@@ -1881,6 +1850,11 @@ object SettingsCatalogue {
                     set = { viewModel.setPopupActionIcons(it) },
                     subtitle = R.string.popup_action_icons_summary
                 ),
+                rows.choice(
+                    R.string.popup_shortcut_mode, PopupShortcutMode.entries,
+                    { it.popupShortcutMode }, { EnumLabels.of(it) },
+                    onPick = { viewModel.set(Pref.popupShortcutMode, it) }
+                ).searchableBy(R.string.group_popup),
                 SettingItem.Toggle(
                     R.string.popup_notifications,
                     get = { it.popupNotifications },
@@ -1888,7 +1862,7 @@ object SettingsCatalogue {
                         viewModel.set(Pref.popupNotifications, enabled)
                         if (enabled) actions.onPopupNotificationsEnabled()
                     }
-                ),
+                ).searchableBy(R.string.group_popup),
                 rows.needsNotificationAccess(R.string.popup_needs_access_summary) { it.popupNotifications },
                 rows.choice(
                     R.string.popup_style, com.supernova.launcher.ui.PopupMenuStyle.entries,
@@ -1900,14 +1874,21 @@ object SettingsCatalogue {
                     get = { it.popupGroupShortcuts },
                     set = { viewModel.set(Pref.popupGroupShortcuts, it) },
                     subtitle = R.string.popup_group_shortcuts_summary
-                ).hiddenWhen { dependsOn(R.string.popup_style, !it.popupStyle.canGroup) },
+                ).hiddenWhen {
+                    dependsOn(R.string.popup_style, !it.popupStyle.canGroup)
+                        ?: dependsOn(
+                            R.string.popup_shortcut_mode,
+                            it.popupShortcutMode == PopupShortcutMode.HIDE && !it.popupNotifications
+                        )
+                },
                 SettingItem.Toggle(
                     R.string.popup_card_bg,
                     get = { it.popupCardBg },
                     set = { viewModel.set(Pref.popupCardBg, it) },
                     // Grouping draws the shortcuts on tiles of their own.
                 ).hiddenWhen {
-                    needsOff(R.string.popup_group_shortcuts, it.popupGroupShortcuts && it.popupStyle.canGroup)
+                    dependsOn(R.string.popup_shortcut_mode, it.popupShortcutMode == PopupShortcutMode.HIDE)
+                        ?: needsOff(R.string.popup_group_shortcuts, it.popupGroupShortcuts && it.popupStyle.canGroup)
                 }
             )
         ),
@@ -2026,7 +2007,7 @@ object SettingsCatalogue {
                     // The newest one's date, as the list names them.
                     subtitle = { _ ->
                         viewModel.autoBackups().firstOrNull()
-                            ?.name?.removePrefix("layout-")?.removeSuffix(".json")?.toLongOrNull()
+                            ?.let { com.supernova.launcher.data.autoBackupTime(it.name) }
                             ?.let {
                                 context.getString(
                                     R.string.auto_backups_latest,
@@ -2194,7 +2175,7 @@ object SettingsCatalogue {
                 onClick = actions.editThemeSchedule,
                 look = SettingItem.RowLook(R.drawable.ic_style_schedule)
             ).hiddenWhen { dependsOn(R.string.theme_mode, it.themeMode != ThemeMode.SCHEDULE) },
-            accentRow(context, viewModel, actions),
+            AccentEditor.row(context, viewModel, actions),
             SettingItem.Header(R.string.style_group_surfaces),
             SettingItem.StyleTarget(
                 R.string.settings_section_home, SurfaceId.HOME, { actions.openStylePicker(SurfaceId.HOME) },
