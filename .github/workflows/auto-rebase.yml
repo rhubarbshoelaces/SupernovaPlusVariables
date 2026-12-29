@@ -1,9 +1,9 @@
 name: Auto-Rebase Fork
 
 on:
-  schedule:
+  # schedule:
     # Checks upstream every 6 hours
-    - cron: '0 */6 * * *'
+    # - cron: '0 */6 * * *'
   workflow_dispatch: # Allows manual trigger from GitHub's Actions tab
 
 permissions:
