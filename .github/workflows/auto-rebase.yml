@@ -1,0 +1,43 @@
+name: Auto-Rebase Fork
+
+on:
+  schedule:
+    # Checks upstream every 6 hours
+    - cron: '0 */6 * * *'
+  workflow_dispatch: # Allows manual trigger from GitHub's Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  rebase:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout fork
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.REBASE_TOKEN }}
+
+      - name: Configure Git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Sync main and rebase tasker-slots
+        run: |
+          git remote add upstream https://github.com/tanujnotes/Supernova.git
+          git fetch upstream main
+          git fetch origin main tasker-slots
+
+          git checkout -B main upstream/main
+          git push --force-with-lease origin main
+
+          if git merge-base --is-ancestor main tasker-slots; then
+            echo "tasker-slots is already up to date with main."
+            exit 0
+          fi
+
+          git checkout tasker-slots
+          git rebase main
+          git push --force-with-lease origin tasker-slots
